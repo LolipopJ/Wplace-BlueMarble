@@ -30,17 +30,8 @@ export default class WindowFilter extends Overlay {
 
     /** The templateManager instance currently being used. @type {TemplateManager} */
     this.templateManager = executor.apiManager?.templateManager;
-    /** The settingsManager instance currently being userd. @type {SettingsManager} */
-    this.settingsManager = null;
-
     /** The settingsManager instance currently being used. @type {SettingsManager} */
     this.settingsManager = executor.settingsManager;
-
-    // Restore persisted filter from settings
-    const savedFilter = this.settingsManager?.userSettings?.filter ?? [];
-    for (const colorId of savedFilter) {
-      this.templateManager.shouldFilterColor.set(colorId, true);
-    }
 
     const iconAttributes = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
     this.eyeOpen = `<svg ${iconAttributes} stroke-width="1.8">
@@ -479,9 +470,6 @@ export default class WindowFilter extends Overlay {
             filteredColors.delete(color.id);
           } else {
             filteredColors.set(color.id, true);
-          }
-          if (this.settingsManager) {
-            this.settingsManager.userSettings.filter = Array.from(filteredColors.keys());
           }
           this.#updateColorButton(button, color.id, color.name, false);
         };
