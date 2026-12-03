@@ -3917,7 +3917,7 @@ Version: ${this.version}`, "readOnly": true }).buildElement().buildElement().add
   };
 
   // src/templateManager.js
-  var _TemplateManager_instances, loadTemplate_fn, storeTemplates_fn, parseBlueMarble_fn, parseOSU_fn, calculateCorrectPixelsOnTile_And_FilterTile_fn;
+  var _TemplateManager_instances, loadTemplate_fn, storeTemplates_fn, fingerprintBlob_fn, parseBlueMarble_fn, parseOSU_fn, calculateCorrectPixelsOnTile_And_FilterTile_fn;
   var TemplateManager = class {
     /** The constructor for the {@link TemplateManager} class.
      * @param {string} name - The name of the userscript
@@ -3946,6 +3946,7 @@ Version: ${this.version}`, "readOnly": true }).buildElement().buildElement().add
       this.templatePixelsCorrect = null;
       this.shouldFilterColor = /* @__PURE__ */ new Map();
       this.templateMissingPixels = /* @__PURE__ */ new Map();
+      this.returnedTileFingerprints = /* @__PURE__ */ new Map();
     }
     /** Updates the stored instance of the main window.
      * @param {WindowMain} windowMain - The main window instance
@@ -4194,6 +4195,7 @@ Canvas Height: %c${canvasHeight}%cpx`, consoleCSS.BLUE, consoleCSS.RESET, consol
       }
       const drawSize = this.tileSize * this.drawMult;
       const originalTileCoords = Array.isArray(tileCoords) ? [Number(tileCoords[0]), Number(tileCoords[1])] : null;
+      const tileCoordsKey = originalTileCoords ? originalTileCoords.join(",") : null;
       tileCoords = tileCoords[0].toString().padStart(4, "0") + "," + tileCoords[1].toString().padStart(4, "0");
       console.debug(`%c${this.name}%c: Searching for templates in tile: "%c${tileCoords}%c"`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
       const templateArray = this.templatesArray;
@@ -4231,6 +4233,12 @@ Version: ${this.version}`);
         }
         return tileBlob;
       }
+      const returnedFingerprint = tileCoordsKey ? this.returnedTileFingerprints.get(tileCoordsKey) : void 0;
+      const incomingFingerprint = returnedFingerprint ? await __privateMethod(this, _TemplateManager_instances, fingerprintBlob_fn).call(this, tileBlob) : void 0;
+      if (returnedFingerprint && incomingFingerprint === returnedFingerprint) {
+        console.debug(`%c${this.name}%c: Tile "%c${tileCoords}%c" already contains Blue Marble's overlay. Skipping recalculation...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
+        return tileBlob;
+      }
       if (drawTemplates) {
         const totalPixels = templatesToDraw.reduce((sum, { instance }) => sum + (instance.pixelCount.total || 0), 0);
         this.windowMain.handleDisplayStatus(
@@ -4251,10 +4259,10 @@ Total pixels: ${localizeNumber(totalPixels)}`
       const tileBeforeTemplates32 = new Uint32Array(tileBeforeTemplates.data.buffer);
       try {
         if (originalTileCoords) {
-          const tileCoordsKey = originalTileCoords.join(",");
+          const tileCoordsKey2 = originalTileCoords.join(",");
           const missingPixels = this.getMissingPixelsForTileArray(tileBeforeTemplates32, originalTileCoords);
-          consoleLog(`Missing pixels for tile ${tileCoordsKey}:`, missingPixels);
-          this.templateMissingPixels.set(tileCoordsKey, missingPixels);
+          consoleLog(`Missing pixels for tile ${tileCoordsKey2}:`, missingPixels);
+          this.templateMissingPixels.set(tileCoordsKey2, missingPixels);
         }
       } catch (err) {
         consoleWarn("Failed to compute missing pixels for tile:", err);
@@ -4306,7 +4314,14 @@ There are %c${pixelsCorrectTotal}%c correct pixels.`, consoleCSS.BLUE, consoleCS
         template.instance.pixelCount["correct"][tileCoords] = pixelsCorrect;
       }
       this.settingsManager?.windowFilter?.scheduleColorListUpdate();
-      return drawTemplates ? canvas.convertToBlob({ type: "image/png" }) : tileBlob;
+      if (!drawTemplates) {
+        return tileBlob;
+      }
+      const processedBlob = await canvas.convertToBlob({ type: "image/png" });
+      if (tileCoordsKey) {
+        this.returnedTileFingerprints.set(tileCoordsKey, await __privateMethod(this, _TemplateManager_instances, fingerprintBlob_fn).call(this, processedBlob));
+      }
+      return processedBlob;
     }
     /** Imports the JSON object, and appends it to any JSON object already loaded
      * @param {string} json - The JSON string to parse
@@ -4453,6 +4468,15 @@ JSON:`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET,
   };
   storeTemplates_fn = async function() {
     await GM.setValue("bmTemplates", JSON.stringify(this.templatesJSON));
+  };
+  fingerprintBlob_fn = async function(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let hash = 2166136261;
+    for (let index = 0; index < bytes.length; index++) {
+      hash ^= bytes[index];
+      hash = Math.imul(hash, 16777619);
+    }
+    return `${bytes.length}:${hash >>> 0}`;
   };
   parseBlueMarble_fn = async function(json) {
     consoleDebug(`%c${this.name}%c: Parsing %cBlueMarble%c template JSON...

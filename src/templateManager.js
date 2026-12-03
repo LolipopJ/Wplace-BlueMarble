@@ -117,6 +117,7 @@ export default class TemplateManager {
     this.shouldFilterColor = new Map();
 
     this.templateMissingPixels = new Map(); // A Map where the keys are tile coordinates, and the values are arrays of missing pixels for that tile. A "missing pixel" is a pixel that is in the template, but not on the server tile. This is used to determine which pixels to highlight on the template.
+    this.returnedTileFingerprints = new Map(); // A Map where the keys are tile coordinates, and the values are content fingerprints of the processed tile Blue Marble last returned for that tile. Used to recognize Blue Marble's own output when fetch hooks are chained.
   }
 
   /** Updates the stored instance of the main window.
@@ -485,6 +486,7 @@ export default class TemplateManager {
 
     // Keep original tile coords as array for later comparisons
     const originalTileCoords = Array.isArray(tileCoords) ? [Number(tileCoords[0]), Number(tileCoords[1])] : null;
+    const tileCoordsKey = originalTileCoords ? originalTileCoords.join(',') : null;
     // Format tile coordinates with proper padding for consistent lookup
     tileCoords = tileCoords[0].toString().padStart(4, '0') + ',' + tileCoords[1].toString().padStart(4, '0');
 
@@ -533,6 +535,16 @@ export default class TemplateManager {
       if (drawTemplates) {
         this.windowMain.handleDisplayStatus(`Sleeping\nVersion: ${this.version}`);
       }
+      return tileBlob;
+    }
+
+    // Chained fetch hooks (see the spy code in main.js) can hand Blue Marble its own processed tile back.
+    // Comparing a tile against its own overlay would mark every template pixel as correct and report zero
+    // missing pixels, so recognize and return Blue Marble's output untouched instead of recalculating.
+    const returnedFingerprint = tileCoordsKey ? this.returnedTileFingerprints.get(tileCoordsKey) : undefined;
+    const incomingFingerprint = returnedFingerprint ? await this.#fingerprintBlob(tileBlob) : undefined;
+    if (returnedFingerprint && incomingFingerprint === returnedFingerprint) {
+      console.debug(`%c${this.name}%c: Tile "%c${tileCoords}%c" already contains Blue Marble's overlay. Skipping recalculation...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
       return tileBlob;
     }
 
@@ -667,7 +679,28 @@ export default class TemplateManager {
     }
 
     this.settingsManager?.windowFilter?.scheduleColorListUpdate();
-    return drawTemplates ? canvas.convertToBlob({ type: 'image/png' }) : tileBlob;
+
+    if (!drawTemplates) {return tileBlob;}
+
+    const processedBlob = await canvas.convertToBlob({ type: 'image/png' });
+    if (tileCoordsKey) {
+      this.returnedTileFingerprints.set(tileCoordsKey, await this.#fingerprintBlob(processedBlob));
+    }
+    return processedBlob;
+  }
+
+  /** Computes a content fingerprint of a blob, so Blue Marble can recognize tiles it already drew on.
+   * @param {Blob} blob - The blob to fingerprint
+   * @returns {Promise<string>} The byte length and an FNV-1a hash of the blob
+   */
+  async #fingerprintBlob(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let hash = 0x811C9DC5;
+    for (let index = 0; index < bytes.length; index++) {
+      hash ^= bytes[index];
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return `${bytes.length}:${hash >>> 0}`;
   }
 
   /** Imports the JSON object, and appends it to any JSON object already loaded
