@@ -166,6 +166,65 @@ export function negativeSafeModulo(a, b) {
   return (a % b + b) % b;
 }
 
+/** Styling for console logs.
+ * This only affects the console in Browser Dev Tools.
+ * 
+ * I keep forgetting my color styling format for Blue Marble, so here it is:
+ * * Executor - BLUE
+ * * Very Important Name - MAGENTA
+ * * Dynamic Values - CYAN
+ * * Static Values - avoid coloring
+ * * Related to Warning - YELLOW
+ * * Related to Error - RED
+ * 
+ * Only things important to the log should be colored, to avoid fatigue.
+ * For example:
+ * * The time it takes for a piece of code to run.
+ * * The identifier of something.
+ * * The value of a variable directly related to the purpose of the log.
+ * * Simply mentioning the proper noun of something (in passing) does not warrent coloring.
+ * * If a value is static, then in most cases it does not need to be colored. This is because we don't need to bring attention to the value, because we already know what it is.
+ * * Sections of logs, whose formatting we do not control, should not be formatted. E.g. stack traces
+ * @since 0.95.18
+ */
+export const consoleCSS = {
+
+  // CONTROL CHARACTERS
+  /** Resets all styling */
+  RESET: '',
+  /** Makes text **bold** */
+  BOLD: 'font-weight: bold; ',
+  /** Makes the text underlined */
+  UNDERLINE: 'text-decoration: underline; ',
+
+  // COLOR CHARACTERS
+  /** Turns the text white */
+  WHITE: 'color: white; ',
+  /** Turns the text black */
+  BLACK: 'color: black; ',
+  /** Turns the text red */
+  RED: 'color: crimson; ',
+  /** Turns the text green */
+  GREEN: 'color: springgreen; ',
+  /** Turns the text yellow */
+  YELLOW: 'color: gold; ',
+  /** Turns the text blue */
+  BLUE: 'color: cornflowerblue; ',
+  /** Turns the text magenta */
+  MAGENTA: 'color: magenta; ',
+  /** Turns the text cyan */
+  CYAN: 'color: deepskyblue; ',
+}
+
+/** Bypasses terser's stripping of console function calls.
+ * This is so the non-obfuscated code will contain debugging console calls, but the distributed version won't.
+ * However, the distributed version needs to call the console somehow, so this wrapper function is how.
+ * This is the same as `console.debug()`.
+ * @param {...any} args - Arguments to be passed into the `debug()` function of the Console
+ * @since 0.95.34
+ */
+export function consoleDebug(...args) {((consoleDebug) => consoleDebug(...args))(console.debug);}
+
 /** Bypasses terser's stripping of console function calls.
  * This is so the non-obfuscated code will contain debugging console calls, but the distributed version won't.
  * However, the distributed version needs to call the console somehow, so this wrapper function is how.
@@ -228,8 +287,8 @@ export function numberToEncoded(number, encoding = defaultEncoding) {
     // If we return zero, it would result in "unexplained" data loss. (Which, could be massive or cascading, since values don't stop modifying each other after the initial failure)
     // If we continue, it would result in corrupted save data.
     // Therefore, the only reasonable course of action is to crash the thread, in order to minimize data loss.
-    new Overlay().handleDisplayError(`numberToEncoded() recieved '${typeof number}' and crashed BM to minimize data loss.`);
-    throw new Error(`numberToEncoded expected a number, but recieved a ${typeof number}! Value: ${number}`);
+    new Overlay().handleDisplayError(`numberToEncoded() received '${typeof number}' and crashed BM to minimize data loss.`);
+    throw new Error(`numberToEncoded expected a number, but received a ${typeof number}! Value: ${number}`);
   }
 
   if (number === 0) return encoding[0]; // End quickly if number equals 0. No special calculation needed
@@ -264,7 +323,7 @@ export function encodedToNumber(encoded, encoding = defaultEncoding) {
 
   // Terminates if the encoded value was not a string
   if (typeof encoded !== 'string') {
-    consoleWarn(`Invalid encoded string passed into encodedToNumber()! Expected string type, but recieved ${typeof encoded}.\nReturning zero...`);
+    consoleWarn(`Unknown: Invalid encoded string passed into %cencodedToNumber()%c! Expected string type, but received %c${typeof encoded}%c.\nReturning zero...`, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
     return 0;
   }
 
@@ -278,7 +337,7 @@ export function encodedToNumber(encoded, encoding = defaultEncoding) {
 
     // If no matching decode was found for this character...
     if (decodedCharacter == -1) {
-      consoleError(`Invalid character '${character}' encountered whilst decoding in encodedToNumber()! Is the decode alphabet/base incorrect?`);
+      consoleError(`Unknown: Invalid character '%c${character}%c' encountered whilst decoding in %cencodedToNumber()%c! Is the decode alphabet/base incorrect?`, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
     }
 
     decodedNumber = (decodedNumber * base) + decodedCharacter; // Adds the decoded character to the final number
@@ -355,7 +414,7 @@ export function numberUnsignedTo32BitBooleanArray(number) {
 
   // Returns a zeroed array if the passed-in value is invalid
   if ((!Number.isInteger(number)) || (number < 0) || (number > 4294967295)) {
-    consoleError(`Tried to convert an unsigned 32-bit number to a boolean array, but the ${typeof number} value passed in was not valid! Value: ${number}. Returning zeros...`);
+    consoleError(`Unknown: Tried to convert an unsigned 32-bit number to a boolean array, but the %c${typeof number}%c value passed in was not valid! Value: %c${number}%c. Returning zeros...`, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
     const zeros = [];
     for (let i = 0; i <= 31; i++) {
       zeros[i] = false;
@@ -395,7 +454,7 @@ export async function getClipboardData(event = undefined) {
   await navigator.clipboard.readText().then(text => {
     data = text;
   }).catch(error => {
-    consoleLog(`Failed to retrieve clipboard data using navigator! Using fallback methods...`);
+    consoleLog(`Unknown: Failed to retrieve clipboard data using navigator! Using fallback methods...`);
   });
 
   if (data.length != 0) {return data;} // Continue only if data is still empty
@@ -473,7 +532,7 @@ export function selectAllCoordinateInputs(document) {
  */
 export function colorpaletteForBlueMarble(tolerance) {
 
-  const colorpaletteBM = colorpalette; // Makes a copy
+  const colorpaletteBM = colorpalette.map(color => ({ ...color })); // Makes a copy
 
   // Adds the Blue Marble color for "erased" and "other" pixels to the palette list
   colorpaletteBM.unshift({ "id": -1,  "premium": false, "name": "Erased",      "rgb": [222, 250, 206] });

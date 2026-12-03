@@ -5,7 +5,7 @@
 import Observers from './observers.js';
 import ApiManager from './apiManager.js';
 import TemplateManager from './templateManager.js';
-import { consoleLog, consoleWarn, consoleInfo, waitForDOMReady } from './utils.js';
+import { consoleLog, consoleWarn, consoleInfo, waitForDOMReady, consoleCSS } from './utils.js';
 import WindowMain from './WindowMain.js';
 import WindowTelemetry from './WindowTelemetry.js';
 import SettingsManager from './settingsManager.js';
@@ -15,183 +15,315 @@ import WindowFilter from './WindowFilter.js';
 
 const name = GM_info.script.name.toString(); // Name of userscript
 const version = GM_info.script.version.toString(); // Version of userscript
-const consoleStyle = 'color: cornflowerblue;'; // The styling for the console logs
+
+console.debug(`%c${name}%c: Top of top-level execution.`, consoleCSS.BLUE, consoleCSS.RESET);
 
 /** What code to execute instantly in the client (webpage) to spy on fetch calls.
  * This code will execute outside of TamperMonkey's sandbox.
  * @since 0.11.15
  */
-const injectionCode = () => {
+const spyCodeInjection = () => {
 
   const script = document.currentScript; // Gets the current script HTML Script Element
   const name = script?.getAttribute('bm-name') || 'Blue Marble'; // Gets the name value that was passed in. Defaults to "Blue Marble" if nothing was found
   const consoleStyle = script?.getAttribute('bm-cStyle') || ''; // Gets the console style value that was passed in. Defaults to no styling if nothing was found
   const fetchedBlobQueue = new Map(); // Blobs being processed
 
-  console.log(`%c${name}%c: Starting spy code initialization... (1/4)`, consoleStyle, '');
-
-  window.addEventListener('message', (event) => {
-    const { source, endpoint, blobID, blobData, blink } = event.data;
-
-    const elapsed = Date.now() - blink;
-
-    // Since this code does not run in the userscript, we can't use consoleLog().
-    console.groupCollapsed(`%c${name}%c: ${fetchedBlobQueue.size} Recieved IMAGE message about blob "${blobID}"`, consoleStyle, '');
-    console.log(`Blob fetch took %c${String(Math.floor(elapsed/60000)).padStart(2,'0')}:${String(Math.floor(elapsed/1000) % 60).padStart(2,'0')}.${String(elapsed % 1000).padStart(3,'0')}%c MM:SS.mmm`, consoleStyle, '');
-    console.log(fetchedBlobQueue);
-    console.groupEnd();
-
-    // The modified blob won't have an endpoint, so we ignore any message without one.
-    if ((source == 'blue-marble') && !!blobID && !!blobData && !endpoint) {
-
-      const callback = fetchedBlobQueue.get(blobID); // Retrieves the blob based on the UUID
-
-      // If the blobID is a valid function...
-      if (typeof callback === 'function') {
-
-        callback(blobData); // ...Retrieve the blob data from the blobID function
-      } else {
-        // ...else the blobID is unexpected. We don't know what it is, but we know for sure it is not a blob. This means we ignore it.
-
-        consoleWarn(`%c${name}%c: Attempted to retrieve a blob (%s) from queue, but the blobID was not a function! Skipping...`, consoleStyle, '', blobID);
-      }
-
-      fetchedBlobQueue.delete(blobID); // Delete the blob from the queue, because we don't need to process it again
-    }
-  });
-
-  console.log(`%c${name}%c: Spy code finished initalizing message hook. (2/4)`, consoleStyle, '');
+  console.debug(`%c${name} Thread%c: (1/3) Starting spy code initialization...`, consoleStyle, '');
 
   // Spys on "spontaneous" fetch requests made by the client
-  const originalFetch = window.fetch; // Saves a copy of the original fetch
+  //const originalFetch = window.fetch; // Saves a copy of the original fetch
 
-  console.log(`%c${name}%c: Spy code finished retrieving window.fetch (3/4)`, consoleStyle, '');
+  console.debug(`%c${name} Thread%c: (2/3) Spy code finished retrieving window.fetch`, consoleStyle, '');
 
-  // Overrides fetch
-  window.fetch = async function(...args) {
+  // Overrides the fetch function on the window
+  function fetchHookFactory_Build(possiblyHookedFetch) {
+    // This function assignment is specifically referred to as a "fetch hook"
+    // It contains Blue Marble's code to filter which network requests are sent to Blue Marble.
+    // It contains the code that *receives* pixel tiles.
+    // It contains the code that sends the pixel tiles to Blue Marble.
+    // However, it does NOT contains the code that *resolves* the pixel tile network requests.
+    // All other types of network requests are resolved here though.
 
-    const response = await originalFetch.apply(this, args); // Sends a fetch
-    const cloned = response.clone(); // Makes a copy of the response
+    //const context = this || window; // Contains the context this code is running in, or if undefined, the window.
+    // If we are the first/outside fetch hook, then the context is the window/document.
+    // However, if we are the last/inside fetch hook (in a sequence of hooks)...
+    // ...then the context will be whatever fetch hook this fetch hook is running in.
+    // We can't use another fetch hook as our context, so we fallback to the window itself.
+    // Ultimately, this code is executing inside the DOM, so `window` is the context regardless.
 
-    // Retrieves the endpoint name. Unknown endpoint = "ignore"
-    const endpointName = ((args[0] instanceof Request) ? args[0]?.url : args[0]) || 'ignore';
+    const boundPossiblyHookedFetch = possiblyHookedFetch.bind(window);
 
-    // Check Content-Type to only process JSON
-    const contentType = cloned.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
+    return async function(...args) {
 
+      // Attempts to make a fetch request
+      let response = undefined;
+      try {
+        response = await boundPossiblyHookedFetch(...args);
+      } catch (exception) {
+        // We are not running inside the sandbox, so we don't have access to `consoleError`
+        console.error(`%c${name} Opener%c: Failed to make a fetch request! Error: `, consoleStyle, '', exception);
+        throw exception; // There was no response, so we can't `return` anything expected.
+        // The exception will spread up through all layers (the stack) of all fetch hooks, since a Promise is expected to be returned.
+      }
 
-      // Since this code does not run in the userscript, we can't use consoleLog().
-      console.log(`%c${name}%c: Sending JSON message about endpoint "${endpointName}"`, consoleStyle, '');
+      const cloned = response.clone(); // Makes a copy of the response
+      
+      // Retrieves the endpoint name. Unknown endpoint = "ignore"
+      const endpointName = ((args[0] instanceof Request) ? args[0]?.url : args[0]) || 'ignore';
 
-      // Sends a message about the endpoint it spied on
-      cloned.json()
-        .then(jsonData => {
-          window.postMessage({
-            source: 'blue-marble',
-            endpoint: endpointName,
-            jsonData: jsonData
-          }, '*');
-        })
-        .catch(err => {
-          console.error(`%c${name}%c: Failed to parse JSON: `, consoleStyle, '', err);
-        });
-    } else if (contentType.includes('image/') && (!endpointName.includes('openfreemap') && !endpointName.includes('maps'))) {
-      // Fetch custom for all images but opensourcemap
+      // Check Content-Type to only process JSON
+      const contentType = cloned.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
 
-      const blink = Date.now(); // Current time
+        // Since this code does not run in the userscript, we can't use consoleLog().
+        console.debug(`%c${name} Opener%c: Sending %cJSON%c message about endpoint "${endpointName}"`, consoleStyle, '', 'color: magenta;', '');
 
-      const blob = await cloned.blob(); // The original blob
+        // Sends a message about the endpoint it spied on
+        cloned.json()
+          .then(jsonData => {
+            document.dispatchEvent(new CustomEvent('BM_NEWS_STREAM', {
+              detail: {
+                source: 'blue-marble',
+                endpoint: endpointName,
+                jsonData: jsonData,
+              }
+            }));
+          })
+          .catch(err => {
+            console.error(`%c${name} Opener%c: Failed to send %cJSON%c message about endpoint: "${endpointName}"! Error: `, consoleStyle, '', 'color: magenta;', '', err);
+          });
+      } else if (contentType.includes('image/') && (!endpointName.includes('openfreemap') && !endpointName.includes('maps'))) {
+        // Fetch custom for all images but opensourcemap
 
-      // Since this code does not run in the userscript, we can't use consoleLog().
-      console.log(`%c${name}%c: ${fetchedBlobQueue.size} Sending IMAGE message about endpoint "${endpointName}"`, consoleStyle, '');
+        const blink = Date.now(); // Current time
 
-      // Returns the manipulated blob
-      return new Promise((resolve) => {
-        const blobUUID = crypto.randomUUID(); // Generates a random UUID
+        // Attempts to run the code to manipulate the blob/image, then return it
+        try {
 
-        // Store the blob while we wait for processing
-        fetchedBlobQueue.set(blobUUID, (blobProcessed) => {
-          // The response that triggers when the blob is finished processing
+          const blob = await cloned.blob(); // The original blob
+          const blobUUID = crypto.randomUUID(); // Generates a random UUID
+          let watchdog = undefined; // Watchdog timer ID
+          const timeoutMs = 15000; // Timeout in miliseconds
 
-          // Creates a new response
-          resolve(new Response(blobProcessed, {
-            headers: cloned.headers,
-            status: cloned.status,
-            statusText: cloned.statusText
-          }));
+          // Name of the event to watch for a response on
+          const responseNameUUID = `BM_SPY_RESPONSE_${blobUUID}`;
+
+          const handleResponse = (event) => {
+            commonResolutionCode(responseNameUUID, handleResponse); // Close down everything else, so we don't somehow execute the same request/response multiple times
+
+            const { source, endpoint, blobID, blobData, blink } = event.detail; // Deconstructs the message information
+
+            // Throw a warning if the message did not match the expected format. Then, wait for timeout or another message
+            if ((source == 'blue-marble') && !!blobID && !!blobData && !endpoint) {
+
+              // Since this code does not run in the userscript, we can't use consoleLog().
+              const elapsed = Date.now() - blink; // Calculates the time it took to process the pixel tile image
+              console.debug(`%c${name} Closer%c: %c${fetchedBlobQueue.size}%c Received %cIMAGE%c message about blob "%c${blobID}%c"`, consoleStyle, '', 'color: deepskyblue;', '', 'color: magenta;', '', 'color: deepskyblue;', '');
+              console.debug(`%c${name} Closer%c: Blob (%c${blobID}%c) fetch took %c${String(Math.floor(elapsed/60000)).padStart(2,'0')}:${String(Math.floor(elapsed/1000) % 60).padStart(2,'0')}.${String(elapsed % 1000).padStart(3,'0')}%c MM:SS.mmm`, consoleStyle, '', 'color: deepskyblue;', '', 'color: deepskyblue;', '');
+              console.debug(fetchedBlobQueue);
+
+              // Attempts to return the processed blob
+              try {
+
+                // Creates a new response
+                const responseProcessed = new Response(blobData, {
+                  headers: cloned.headers,
+                  status: cloned.status,
+                  statusText: cloned.statusText
+                });
+
+                // Since we cloned the original response, the reported origin changed.
+                // So, we change the origin back to what it originally was.
+                try {
+                  Object.defineProperties(responseProcessed, 'url', {
+                    value: response.url,
+                    writable: false,
+                  });
+                } catch (ignored) {}
+
+                // Since this code does not run in the userscript, we can't use consoleLog().
+                console.debug(`%c${name} Closer%c: %c${fetchedBlobQueue.size}%c The blob "%c${blobUUID}%c" has now been processed.`, consoleStyle, '', 'color: deepskyblue;', '', 'color: deepskyblue;', '');
+                return responseProcessed; // Returns the processed blob
+              } catch (exception) {
+
+                console.warn(`%c${name} Closer%c: %c${fetchedBlobQueue.size}%c Failed to resolve image blob request related to endpoint "${endpointName}" (%c${blobUUID}%c)!\nThe original blob will be returned. Error: `, consoleStyle, '', 'color: deepskyblue;', '', 'color: magenta;', '', 'color: deepskyblue;', '', exception);
+                return blobData; // Returns the original blob
+              }
+            } else {
+              console.warn(`%c${name} Closer%c: %c${fetchedBlobQueue.size}%c The recieved message for the blob related to the endpoint "${endpointName}" (%c${blobUUID}%c) does not match the expected format! Waiting until a proper message is sent...`, consoleStyle, '', 'color: deepskyblue;', '', 'color: magenta;', '', 'color: deepskyblue;', '');
+            }
+          };
+
+          // Code to execute when the script resolves, regardless of how it resolves
+          const commonResolutionCode = (responseNameUUID, handleResponse) => {
+            // If there is a watchdog timer, clear the status, and delete the timer.
+            if (watchdog) {
+              clearTimeout(watchdog);
+              watchdog = null;
+            }
+            document.removeEventListener(responseNameUUID, handleResponse); // Removes the event listener
+            fetchedBlobQueue.delete(blobUUID); // Deletes the blob from the queue
+          }
 
           // Since this code does not run in the userscript, we can't use consoleLog().
-          console.log(`%c${name}%c: ${fetchedBlobQueue.size} Processed blob "${blobUUID}"`, consoleStyle, '');
-        });
+          console.debug(`%c${name} Opener%c: %c${fetchedBlobQueue.size}%c Sending %cIMAGE%c message about endpoint "${endpointName}" with blob UUID "%c${blobUUID}%c"`, consoleStyle, '', 'color: deepskyblue;', '', 'color: magenta;', '', 'color: deepskyblue;', '');
 
-        window.postMessage({
-          source: 'blue-marble',
-          endpoint: endpointName,
-          blobID: blobUUID,
-          blobData: blob,
-          blink: blink
-        });
-      }).catch(exception => {
-        const elapsed = Date.now();
-        console.error(`%c${name}%c: Failed to Promise blob!`, consoleStyle, '');
-        console.groupCollapsed(`%c${name}%c: Details of failed blob Promise:`, consoleStyle, '');
-        console.log(`Endpoint: ${endpointName}\nThere are ${fetchedBlobQueue.size} blobs processing...\nBlink: ${blink.toLocaleString()}\nTime Since Blink: ${String(Math.floor(elapsed/60000)).padStart(2,'0')}:${String(Math.floor(elapsed/1000) % 60).padStart(2,'0')}.${String(elapsed % 1000).padStart(3,'0')} MM:SS.mmm`);
-        console.error(`Exception stack:`, exception);
-        console.groupEnd();
-      });
+          // Returns the manipulated blob as a Promise
+          // The Promise will wait X finite time to resolve, before returning the original response.
+          // Otherwise, the spy code will wait for a message on the window that matches the UUID of the blob (main scenario).
+          // It is expected that Blue Marble is the sender of the message on the window, but it does not *have* to be Blue Marble.
+          // When the spy code receives the message, the Promise is fufilled (elsewhere in the code).
+          return new Promise((resolve) => {
 
-      // cloned.blob().then(blob => {
-      //   window.postMessage({
-      //     source: 'blue-marble',
-      //     endpoint: endpointName,
-      //     blobData: blob
-      //   }, '*');
-      // });
+            // What to do (executes) if the Promise ages older than the timeout length
+            watchdog = setTimeout(() => {
+              // By this point, the queue will probably be full...
+              // ...and the code will be failing & throwing errors elsewhere...
+              // ...but this is just in case the other boilerplates fail...
+              // ...we don't want the queue to infinitely bloat, after all, and...
+              // ...I would rather instantly fail the "Two Generals' Problem"...
+              // ...instead of having the script completely fail instead.
+
+              commonResolutionCode(responseNameUUID, handleResponse);
+              console.warn(`%c${name} Opener%c: %c${fetchedBlobQueue.size}%c Failed to return manipulated blob related to endpoint "${endpointName}" with blob ID "%c${blobUUID}%c"!\nThe blob took longer than ${timeoutMs} miliseconds to process! Returning original blob...`, consoleStyle, '', 'color: deepskyblue;', '', 'color: deepskyblue;', '');
+              resolve(response); // Returns the original blob
+            }, timeoutMs);
+
+            // Store the blob in a queue while we wait for somebody else to process the blob.
+            // The key is the UUID of the blob.
+            // The value is a callback, which contains the code to generate the response.
+            // When (elsewhere in the code) the spy code receives the processed blob...
+            // ...it combines the UUID, and the processed blob, then uses **this callback** to create the response.
+            fetchedBlobQueue.set(blobUUID, handleResponse);
+
+            document.addEventListener(responseNameUUID, (event) => {
+              resolve(handleResponse(event));
+            });
+
+            // Sends a message on the window.
+            // This contains the original blob image to be processed, as well as the UUID for the blob.
+            // This is more of a "yeet" since there is no established connection with...
+            // ...the intended receiver, nor do we know if anyone will see it at all.
+            document.dispatchEvent(new CustomEvent('BM_REQUEST_STREAM', {
+              detail: {
+                source: 'blue-marble',
+                endpoint: endpointName,
+                eventNameUUID: responseNameUUID,
+                blobID: blobUUID,
+                blobData: blob,
+                blink: blink,
+              }
+            }))
+            
+          }).catch(exception => {
+            commonResolutionCode(responseNameUUID, handleResponse); // Ensure we don't process this blob again
+            console.warn(`%c${name} Opener%c: An error occured while resolving the Promise for blob "%c${blobUUID}%c"! The original blob will be returned. Error: `, consoleStyle, '', 'color: deepskyblue;', '', exception);
+            return response; // Returns the original blob
+          });
+
+        } catch (exception) {
+          const elapsed = Date.now() - blink;
+          console.warn(`%c${name} Opener%c: An error occured before the blob could be queued! Returning original blob...\nDetails of failed blob Promise are below: `, consoleStyle, '');
+          // Since we don't have a blob UUID to identify the blob with, report as much useful information as possible
+          console.info(`%c${name} Opener%c: Endpoint: ${endpointName}\nThere are %c${fetchedBlobQueue.size}%c blobs processing.\nBlink: %c${new Date(blink).toLocaleString()}%c\nTime Since Blink: %c${String(Math.floor(elapsed/60000)).padStart(2,'0')}:${String(Math.floor(elapsed/1000) % 60).padStart(2,'0')}.${String(elapsed % 1000).padStart(3,'0')}%c (MM:SS.mmm)`, consoleStyle, '', 'color: deepskyblue;', '', 'color: deepskyblue;', '', 'color: deepskyblue;', '');
+          console.warn(`%c${name} Opener%c: Error: `, consoleStyle, '', exception);
+          return response; // Returns the original blob
+        }
+      }
+
+      // If you are looking for the piece of code that uses the processed blob to resolve...
+      // ...the network request, then look elsewhere in the Spy Code. It is not in the fetch hook.
+      // However, the code to create the Response is in here.
+
+      return response; // Returns the original response, because it did not match anything Blue Marble uses
+    };
+  }
+
+  // Wraps whatever window.fetch currently exists, with the spy code fetch hook
+  let spyCodeFetch = fetchHookFactory_Build(window.fetch);
+  window.fetch = spyCodeFetch;
+
+  console.debug(`%c${name} Thread%c: (3/3) Spy code finished initializing!`, consoleStyle, '');
+
+  const mercyPeriodMs = 5000; // How long after the page finishes loading, should we keep trying to override window.fetch
+
+  const fetchHookID = setInterval(() => {
+    const currentFetch = window.fetch;
+    if (currentFetch === spyCodeFetch) {return;}
+
+    if (typeof currentFetch !== 'function') {
+      console.warn(`%c${name}%c: window.fetch was overwritten with a non-function (${typeof currentFetch})! Waiting for it to recover before re-applying the spy hook...`, consoleStyle, '');
+      return;
     }
+    
+    console.warn(`%c${name} Opener%c: Another window.fetch hook has been created! Reapplying spy code fetch hook...`, consoleStyle, '');
+    spyCodeFetch = fetchHookFactory_Build(window.fetch);
+    window.fetch = spyCodeFetch;
+  }, 100);
 
-    return response; // Returns the original response
+  const stopFetchHookFactory_Build = () => {
+    setTimeout(() => {
+      clearInterval(fetchHookID);
+      console.debug(`%c${name}%c: Stopping fetch hook factory...`, consoleStyle, '');
+    }, mercyPeriodMs);
   };
 
-  console.log(`%c${name}%c: Spy code finished initializing! (4/4)`, consoleStyle, '');
+  if (document.readyState === 'complete') {
+    stopFetchHookFactory_Build();
+  } else {
+    window.addEventListener('load', stopFetchHookFactory_Build, { once: true });
+  }
 };
 
 /** Injects code into the client
  * This code will execute outside of TamperMonkey's sandbox.
+ * @param {string} injectCodeName - Human-readable identifier that appears in console logs
  * @param {*} callback - The code to execute
+ * @param {string | undefined} [uuid] - Unique, not human-readable identifier that appears in console logs. This is managed automatically, and it is not expected that you pass something in here.
  * @since 0.11.15
  */
-function inject(callback) {
-  consoleLog('DOM has finished loading!');
-  console.log(`DOM is ${document.readyState}!`);
+function inject(injectCodeName, callback, uuid) {
+
+  const injectionUUID = uuid ?? crypto.randomUUID().slice(0, 8); // Random UUID
+
+  consoleInfo(`%c${name}%c: Injecting code '%c${injectCodeName}%c' (%c${injectionUUID}%c) into <html>...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
+  console.debug(`%c${name}%c: DOM state is %c${document.readyState}%c.`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
+
+  // If the <html> element does not exist yet...
+  if (!document.documentElement) {
+    consoleWarn(`%c${name}%c: <html> element has not loaded! Waiting for element to exist before injecting '%c${injectCodeName}%c' (%c${injectionUUID}%c)'`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET); // Warn is used here, because I can't test this functionality and therefore, it might not work.
+
+    // Create a new Mutation Observer to try executing this function again once the <html> element exists.
+    new MutationObserver((mutations, observer) => {
+      if (document.documentElement) {
+        observer.disconnect();
+        inject(injectCodeName, callback, injectionUUID);
+      }
+    }).observe(document, { childList: true });
+
+    consoleInfo(`%c${name}%c: Halting injection process of code '%c${injectCodeName}%c' (%c${injectionUUID}%c)...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
+    return; // Returns early, because we can't do anything if <html> does not exist yet
+  }
+
   const script = document.createElement('script');
-  script.setAttribute('bm-name', name); // Passes in the name value
-  script.setAttribute('bm-cStyle', consoleStyle); // Passes in the console style value
+  script.setAttribute('bm-name', injectCodeName); // Passes in the name value
+  script.setAttribute('bm-cStyle', consoleCSS.BLUE); // Passes in the console style value
+  script.setAttribute('data-uuid', injectionUUID); // Adds the UUID as an attribute to the <script> element
   script.textContent = `(${callback})();`;
-  document.documentElement?.appendChild(script);
-  if (document.querySelector('script[bm-name]')) {console.log('Spy Code script exists in DOM!');}
+  document.documentElement.appendChild(script);
+  if (document.querySelector(`script[data-uuid='${injectionUUID}']`)) {
+    consoleInfo(`%c${name}%c: Executed injected code '%c${injectCodeName}%c' (%c${injectionUUID}%c)`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
+  }
   script.remove();
-  consoleLog('Removed spy code from DOM!');
+  consoleInfo(`%c${name}%c: Removed injected code '%c${injectCodeName}%c' (%c${injectionUUID}%c) from the DOM tree.`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
 }
 
-/** Injects the spy code into the client.
- * This is a wrapper function designed so no parameters need to be passed in.
- * Specifically, it is so we can do something like `inject(foo)` while also supporting `inject` (no params).
- * We *could* modify `inject()` to not use parameters, but if we need to inject unrelated code in the future, we can't.
- * @since 0.94.6
- */
-function injectSpyCode() {inject(injectionCode);}
+// Inject the spy code as soon as possible
+// The code will be injected into <html>, which should exist at this point
+inject('Spy Code', spyCodeInjection);
 
-if (document.readyState === 'loading') {
-
-  // If the DOM is still loading, (when done) we inject the code using an event listener
-  consoleLog('DOM is still loading! Using an event listener to wait until the page is ready...');
-  document.addEventListener('DOMContentLoaded', injectSpyCode);
-} else {
-
-  // Else, the DOM is ready, so we inject directly
-  injectSpyCode();
-}
+console.debug(`%c${name}%c: Blue Marble after spy code injected.`, consoleCSS.BLUE, consoleCSS.RESET);
 
 // ----- START OF BLUE MARBLE EXECUTION -----
 (async () => {
@@ -204,7 +336,7 @@ if (document.readyState === 'loading') {
     // Unfortunatly, there are multiple copies of the spy code running now, but that can't be bad riiiiiiight?
 
     // Since Blue Marble is already initalized, we can modify the window before building the window :melting_face:
-    new WindowMain(name, version).handleDisplayError('You have multiple copies of Blue Marble running! Open your userscript manager and disable them.');
+    new WindowMain(name, version).handleDisplayError('You have multiple copies of Blue Marble running! Open your userscript manager and disable all but one.');
 
     // Crash this instance of Blue Marble so we don't cause race conditions, overlapping UI, etc.
     throw new Error(`Blue Marble has already initalized! Do you have multiple copies of Blue Marble running simultaneously?`);
@@ -221,7 +353,7 @@ if (document.readyState === 'loading') {
   if (!!(robotoMonoInjectionPoint.indexOf('@font-face') + 1)) {
     // A very hacky way of doing truthy/falsy logic
     
-    console.log(`Loading Roboto Mono as a file...`);
+    console.info(`%c${name}%c: Loading Roboto Mono as a file...`, consoleCSS.BLUE, consoleCSS.RESET);
     GM.addStyle(robotoMonoInjectionPoint); // Add the Roboto Mono font-faces that were injected.
   } else {
     // Else, no Roboto Mono was found. We need to use a stylesheet.
@@ -244,7 +376,7 @@ if (document.readyState === 'loading') {
   const observers = new Observers(); // Constructs a new Observers object
   const windowMain = new WindowMain(name, version); // Constructs a new Overlay object for the main overlay
   const templateManager = new TemplateManager(name, version); // Constructs a new TemplateManager object
-  const apiManager = new ApiManager(templateManager); // Constructs a new ApiManager object
+  const apiManager = new ApiManager(name, version, templateManager); // Constructs a new ApiManager object
   const settingsManager = new SettingsManager(name, version, userSettings); // Constructs a new SettingsManager
 
   // Allows the class instances to access each other
@@ -264,16 +396,15 @@ if (document.readyState === 'loading') {
   settingsManager.setApiManager(apiManager);
 
   const storageTemplates = JSON.parse(await GM.getValue('bmTemplates', '{}'));
-  console.log(storageTemplates);
+  console.debug(`%c${name}%c: %cstorageTemplates%c:`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, storageTemplates);
   await templateManager.importJSON(storageTemplates); // Loads the templates
 
-  console.log(userSettings);
-  console.log(Object.keys(userSettings).length);
+  console.debug(`%c${name}%c: %cuserSettings%c:`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, userSettings);
 
   // If the user does not have a UUID yet, make a new one.
   if (Object.keys(userSettings).length == 0) {
     const uuid = crypto.randomUUID(); // Generates a random UUID
-    console.log(uuid);
+    console.debug(`%c${name}%c: Created UUID for user. UUID: %c${uuid}%c`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
     await GM.setValue('bmUserSettings', JSON.stringify({
       'uuid': uuid
     }));
@@ -287,36 +418,39 @@ if (document.readyState === 'loading') {
 
   // The last "version" of the data collection agreement that the user agreed too
   const previousTelemetryVersion = userSettings?.telemetry;
-  console.log(`Telemetry is ${!(previousTelemetryVersion == undefined)}`);
+  console.debug(`%c${name}%c: Telemetry value is %c${previousTelemetryVersion}%c.`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
 
 
 
   // Waits until the DOM is ready, before attempting to observe or modify the DOM tree
-  consoleInfo('Halting Blue Marble execution until the DOM is ready...');
+  consoleInfo(`%c${name}%c: Halting %cBlue Marble%c execution until the DOM is ready...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
   await waitForDOMReady();
-  consoleInfo('DOM is ready! Resuming Blue Marble execution...');
+  consoleInfo(`%c${name}%c: DOM is ready! Resuming %cBlue Marble%c execution...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
 
 
 
   // If the user has not agreed to the current data collection terms, we need to show the Telemetry window.
-  if ((previousTelemetryVersion == undefined) || (previousTelemetryVersion > currentTelemetryVersion)) {
+  if ((previousTelemetryVersion == undefined) || (previousTelemetryVersion < currentTelemetryVersion)) {
     const windowTelemetry = new WindowTelemetry(name, version, currentTelemetryVersion, userSettings?.uuid);
     windowTelemetry.setApiManager(apiManager);
     windowTelemetry.buildWindow(); // Asks the user if they want to enable telemetry
   }
 
+  console.debug(`%c${name}%c: Building %cMain Window%c...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
   windowMain.buildWindow(); // Builds the main Blue Marble window
 
   apiManager.spontaneousResponseListener(windowMain); // Reads spontaneous fetch responces
+  // Note: Once `windowMain` manages it's own window content, this line should be moved up as far as possible
 
   observeBlack(); // Observes the black palette color
 
   const windowStates = settingsManager.getWindowStatesObject(); // Obtains the decoded (hopefully) window states
 
-  const WINDOW_EXISTS = 1; // Bitflag index for if a window exists (this is to make the code easier to read)
+  const WINDOW_EXISTS = 1; // Bitflag index for if a window exists (this line is to make the code easier to read)
 
   // If the Credits window exists, build it
   if (windowStates['crdt']?.[WINDOW_EXISTS]) {
+    console.debug(`%c${name}%c: Building %cCredits Window%c...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
     const credits = new WindowCredits(name, version);
     credits.setSettingsManager(settingsManager);
     settingsManager.setWindowCredits(credits);
@@ -325,6 +459,7 @@ if (document.readyState === 'loading') {
 
   // If the Template Wizard window exists, build it
   if (windowStates['wzrd']?.[WINDOW_EXISTS]) {
+    console.debug(`%c${name}%c: Building %cTemplate Wizard Window%c...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
     const wizard = new WindowWizard(name, version, templateManager?.schemaVersion, templateManager);
     wizard.setSettingsManager(settingsManager);
     settingsManager.setWindowWizard(wizard);
@@ -333,19 +468,23 @@ if (document.readyState === 'loading') {
 
   // If the Settings window exists, build it
   if (windowStates['sett']?.[WINDOW_EXISTS]) {
+    console.debug(`%c${name}%c: Building %cSettings Window%c...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
     settingsManager.setSettingsManager(settingsManager); // Gives Settings Window access to the settings manager
     settingsManager.buildWindow(); // Builds the settings window
   }
 
   // If the Color Filter window exists, build it
   if (windowStates['fltr']?.[WINDOW_EXISTS]) {
+    console.debug(`%c${name}%c: Building %cColor Filter Window%c...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
     const filter = new WindowFilter(windowMain); // Supposed to pass in a window class as the executor
     filter.setSettingsManager(settingsManager);
     settingsManager.setWindowFilter(filter);
     filter.buildWindow();
   }
 
-  consoleLog(`%c${name}%c (${version}) userscript has loaded!`, 'color: cornflowerblue;', '');
+  console.debug(`%c${name}%c: End of Blue Marble file.`, consoleCSS.BLUE, consoleCSS.RESET);
+
+  consoleLog(`%c${name}%c (%c${version}%c) userscript has loaded!`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
 
   /** Observe the black color, and add the "Move" button.
    * @since 0.66.3
@@ -398,7 +537,7 @@ if (document.readyState === 'loading') {
         if (paletteToolbar) {
           paletteToolbar.appendChild(move); // Adds the "Move" button
         } else {
-          consoleWarn('Could not find palette toolbar to inject Move button into!');
+          consoleWarn(`%c${name}%c: Observer "%cobserveBlack%c" could not find palette toolbar to inject Move button into!`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
         }
       }
     });

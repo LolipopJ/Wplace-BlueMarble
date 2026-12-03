@@ -1,5 +1,5 @@
 import ApiManager from "./apiManager";
-import { consoleError, consoleWarn, encodedToNumber, numberToEncoded, numberUnsignedTo32BitBooleanArray, set32BitPosition, sleep } from "./utils";
+import { consoleCSS, consoleDebug, consoleError, consoleInfo, consoleWarn, encodedToNumber, numberToEncoded, numberUnsignedTo32BitBooleanArray, set32BitPosition, sleep } from "./utils";
 import WindowFilter from "./WindowFilter";
 import WindowSettings from "./WindowSettings";
 
@@ -167,10 +167,11 @@ export default class SettingsManager extends WindowSettings {
     // If the user settings have changed, AND the last update to user storage was over 2 seconds ago (2 sec throttle)...
     if ((userSettingsCurrent != userSettingsOld) && ((Date.now() - this.lastUpdateTime) > this.updateFrequency)) {
       await GM.setValue(this.userSettingsSaveLocation, userSettingsCurrent); // Updates user storage
+      consoleInfo(`%c${this.name}%c: Changes to user settings/preferences were detected. They have been saved to userscript storage.`, consoleCSS.BLUE, consoleCSS.RESET);
+      consoleDebug(`%c${this.name}%c: Updated %cuser settings%c: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, userSettingsCurrent);
       this.userSettingsOld = structuredClone(this.userSettings); // Updates the old user settings with a duplicate of the current user settings
       this.#windowStatesObject = this.#decodeWindowStateToObject(this.#windowStatesObjectEncoded) ?? {}; // Update the in-memory window state Object
       this.lastUpdateTime = Date.now(); // Updates the variable that contains the last time updated
-      console.log(userSettingsCurrent);
     }
   }
 
@@ -183,24 +184,24 @@ export default class SettingsManager extends WindowSettings {
    */
   toggleFlag(flagName, state = undefined) {
 
-    console.log('Flag Settings:', this.userSettings?.flags);
+    console.info(`%c${this.name}%c: Flag has been requested to be toggled. %cFlag Settings%c: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, this.userSettings?.flags);
 
     const flagIndex = this.userSettings?.flags?.indexOf(flagName) ?? -1; // Is the flag `true`?
 
-    console.log(`Flag '${flagName}' is requested to become '${state}' (currently ${flagIndex})`);
+    console.debug(`%c${this.name}%c: Flag '%c${flagName}%c' is requested to become '%c${state}%c' (currently %c${flagIndex}%c)`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
 
     // If the flag is enabled, AND the user does not want to force the flag to be true...
     if ((flagIndex != -1) && (state !== true)) {
-      console.log(`Setting flag '${flagName}' to false!`);
+      console.debug(`%c${this.name}%c: Setting flag '%c${flagName}%c' to %cfalse%c! (Removing from storage)`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
 
       this.userSettings?.flags?.splice(flagIndex, 1); // Remove the flag (makes it false)
     } else if ((flagIndex == -1) && (state !== false)) {
-      console.log(`Setting flag '${flagName}' to true! (Adding to storage)`);
+      console.debug(`%c${this.name}%c: Setting flag '%c${flagName}%c' to %ctrue%c! (Adding to storage)`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
       // Else if the flag is disabled, AND the user does not want to force the flag to be false...
       this.userSettings?.flags?.push(flagName); // Add the flag (makes it true)
     }
 
-    console.log('Flag Settings Final: ', this.userSettings?.flags);
+    console.info(`%c${this.name}%c: Requested flag has been toggled. %cFlag Settings%c: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, this.userSettings?.flags);
   }
 
   // This is one of the most insane OOP setups I have ever laid my eyes on
@@ -282,6 +283,8 @@ export default class SettingsManager extends WindowSettings {
    */
   #updateHighlightSettings(button, coords) {
 
+    console.info(`%c${this.name}%c: Highlight settings have been requested to be changed. %cHighlight settings%c: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, this.userSettings?.highlight);
+
     button.disabled = true; // Disabled the button until we are done
 
     const status = button.dataset['status']; // Obtains the current status of the button
@@ -341,7 +344,7 @@ export default class SettingsManager extends WindowSettings {
       userStorageNew.splice(indexOfChange, 1); // Removes 1 index from the array at the index of the pixel change
     }
 
-    console.log('New Highlight Settings: ', userStorageNew);
+    console.info(`%c${this.name}%c: Highlight settings have been updated. %cHighlight settings%c: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, userStorageNew);
 
     this.userSettings['highlight'] = userStorageNew;
     // TODO: Add timer update here
@@ -462,7 +465,7 @@ export default class SettingsManager extends WindowSettings {
       } else if (id >= 32 && id <= 63) {
         mutableBitFlagsPosLarge = set32BitPosition(mutableBitFlagsPosLarge, id - 32, value);
       } else {
-        consoleError(`Attempted to store filter color with ID #${id} but this ID number is out of bounds (-32 to 63)! The color will not be stored.`);
+        consoleError(`%c${this.name}%c: Attempted to store filter color with ID #%c${id}%c but this ID number is out of bounds (-32 to 63)! The color will not be stored.`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
       }
     }
 
@@ -486,7 +489,7 @@ export default class SettingsManager extends WindowSettings {
 
     // If encodedString is in an unexpected state...
     if (typeof encodedString !== 'string') {
-      consoleWarn('Could not decode filtered colors from user storage! Either the filtered colors are not stored as a string, or the user storage does not exist. Assuming no colors are filtered...');
+      consoleWarn(`%c${this.name}%c: Could not %cdecode filtered colors%c from user storage! Either the filtered colors are not stored as a string, or the user storage does not exist. Assuming no colors are filtered...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET);
       return shouldColorBeFiltered; // Return early
     }
 
@@ -558,7 +561,7 @@ export default class SettingsManager extends WindowSettings {
       // We immediately set the "is window shown" bit to `true`
       let bitFlagsMutable = set32BitPosition(0, 0, true); // Use only the 6 least-significant bits
 
-      // Figures out if the window is minimized, and sets the cooresponding bit
+      // Figures out if the window is minimized, and sets the corresponding bit
       const windowMinimizationButton = windowElement.querySelector('button[data-button-status]');
       const isWindowMinimized = (windowMinimizationButton?.dataset['buttonStatus'] == 'collapsed');
       bitFlagsMutable = set32BitPosition(bitFlagsMutable, 1, isWindowMinimized);
@@ -589,8 +592,8 @@ export default class SettingsManager extends WindowSettings {
       const windowCoordinateMaximum = 778687; // Ones, for three encoded characters  (92^3)-1
 
       // Encodes the X & Y coordinates, clamped to the farthest supported coordinate
-      const windowTransX = numberToEncoded(Math.min(Math.abs(xTransCoord), windowCoordinateMaximum));
-      const windowTransY = numberToEncoded(Math.min(Math.abs(yTransCoord), windowCoordinateMaximum));
+      const windowTransX = numberToEncoded(Math.min(Math.round(Math.abs(xTransCoord)), windowCoordinateMaximum));
+      const windowTransY = numberToEncoded(Math.min(Math.round(Math.abs(yTransCoord)), windowCoordinateMaximum));
 
       // Stores one/true because the window always exists if this code reaches this point
       return numberToEncoded(drawDepth).slice(-1) // Clamp to 1 character
@@ -606,7 +609,7 @@ export default class SettingsManager extends WindowSettings {
     // Obtains the most-up-to-date common window state for the main window
     const windowMainCommonStates = obtainCommonStates(windowMainElement, 'bm');
     // Stores 13 bit flags unique to this window
-    let windowMainUniqueStatesMutable = 0; // Currently there are none, so this is the final verison
+    let windowMainUniqueStatesMutable = 0; // Currently there are none, so this is the final version
     // Stores the X coordinates for the "Upload Template" coordinate input fields. Fallback is zero. Note: This is a user-specified field
     const windowMainTemplateCoordinateX = Math.min(2047999, Math.max(0, (Number(windowMainElement?.querySelector('#bm-input-tx')?.value ?? 0) * 1000) + Number(windowMainElement?.querySelector('#bm-input-px')?.value ?? 0)));
     // Stores the Y coordinates for the "Upload Template" coordinate input fields. Fallback is zero. Note: This is a user-specified field
@@ -625,7 +628,7 @@ export default class SettingsManager extends WindowSettings {
     // Obtains the most-up-to-date common window state for the Credits window
     const windowCreditsCommonStates = obtainCommonStates(windowCreditsElement, 'crdt');
     // Stores 13 bit flags unique to this window
-    let windowCreditsUniqueStatesMutable = 0; // Currently there are none, so this is the final verison
+    let windowCreditsUniqueStatesMutable = 0; // Currently there are none, so this is the final version
     // Save the window state, or fallback to zeros
     const windowCreditsState = windowCreditsCommonStates
       + numberToEncoded(windowCreditsUniqueStatesMutable).padStart(2, this.zerothEncodingAlphabetCharacter).slice(-2);
@@ -668,7 +671,7 @@ export default class SettingsManager extends WindowSettings {
     // Obtains if the window is in "Windowed" mode
     const windowFilterIsWindowed = windowFilterElement?.classList?.contains('bm-windowed');
     // Modifies the bit flag for "Windowed" mode
-    windowFilterUniqueStatesMutable = set32BitPosition(windowCreditsUniqueStatesMutable, 0, windowFilterIsWindowed);
+    windowFilterUniqueStatesMutable = set32BitPosition(windowFilterUniqueStatesMutable, 0, windowFilterIsWindowed);
     // Obtains if "Show Unused Colors" checkbox is `true`
     let showUnusedColors = document.querySelector('#bm-filter-show-unused')?.checked ?? this.windowFilter?.showUnused ?? false;
     // Modifies the bit flag for displaying unused colors
@@ -695,7 +698,7 @@ export default class SettingsManager extends WindowSettings {
    */
   #decodeWindowStateToObject(windowState) {
 
-    console.log('Recieved window state to decode: ', windowState);
+    console.info(`%c${this.name}%c: Received %cwindow state%c to decode: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, windowState);
 
     /** Decodes the common header data in each encoded value.
      * This is an arrow function so code inside the function can easily access class-level variables (using `this`).
@@ -707,7 +710,7 @@ export default class SettingsManager extends WindowSettings {
 
       // If the passed in encodedString is invalid...
       if ((typeof encodedString !== 'string') || (encodedString.length == 0)) {
-        consoleWarn(`Could not decode common states of a window! Expected a 'string' that is ${this.commonStatesByteLength} bytes long, but recieved a '${typeof encodedString}' with value: ${encodedString}\nAssuming all common states are zeros...`);
+        consoleWarn(`%c${this.name}%c: Could not decode common states of a window! Expected a 'string' that is ${this.commonStatesByteLength} bytes long, but received a '%c${typeof encodedString}%c' with value: %c${encodedString}%c\nAssuming all common states are zeros...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
         encodedString = this.zerothEncodingAlphabetCharacter.repeat(this.commonStatesByteLength);
       } // The data we are supposed to read is corrupt, so we can zero all bytes and continue as normal.
 
@@ -751,6 +754,8 @@ export default class SettingsManager extends WindowSettings {
         mainWindowTemplateCoordX, mainWindowTemplateCoordY
       );
     // mainWindowState is an Array where each index is variable. The order is preserved.
+
+    console.debug(`%c${this.name}%c: %cCommon Main Window States%c have been decoded! States: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, decodeCommonStates(mainWindowEncodedCommon));
 
     // Credits Window
     const creditsWindowEncodedState = windowState['crdt'] ?? creditsWindowStateDefault; // The entire encoded window state. Fallback to default
@@ -832,7 +837,7 @@ export default class SettingsManager extends WindowSettings {
    * @returns {Object} An object containing window states
    */
   getWindowStatesObject() {
-    console.log('#windowStatesObject: ', this.#windowStatesObject);
+    console.debug(`%c${this.name}%c: %cgetWindowStatesObject()%c has been called. Value of %c#windowStatesObject%c: `, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, this.#windowStatesObject);
     return this.#windowStatesObject;
   }
 
@@ -847,7 +852,7 @@ export default class SettingsManager extends WindowSettings {
 
     // If the passed in arguments are invalid
     if ((typeof tinyID !== 'string') || (typeof index !== 'number')) {
-      consoleError(`Attempted to get window state variable with type (string, number), but recieved type (${typeof tinyID}, ${typeof index}) instead! Value: (${tinyID}, ${index})\nReturning zero...`);
+      consoleError(`%c${this.name}%c: Attempted to get %cwindow state%c variable with type (string, number), but received type (%c${typeof tinyID}%c, %c${typeof index}%c) instead! Value: (%c${tinyID}%c, %c${index}%c)\nReturning zero...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
       return 0;
     }
 
@@ -855,7 +860,7 @@ export default class SettingsManager extends WindowSettings {
 
     // If the passed in arguments are valid types, but an invalid Array index
     if (!Number.isInteger(index) || (index < 0) || (index > windowState.length - 1)) {
-      consoleError(`Attempted to retrieve index ${index} in '${tinyID}' window state, but the index is out-of-bounds! Valid: 0 - ${windowState.length - 1}\n Returning zero...`);
+      consoleError(`%c${this.name}%c: Attempted to retrieve index %c${index}%c in '%c${tinyID}%c' %cwindow state%c, but the index is out-of-bounds! Valid: %c0%c - %c${windowState.length - 1}%c\n Returning zero...`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
       return 0;
     }
 
