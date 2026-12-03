@@ -9,9 +9,9 @@
 // @license         MPL-2.0
 // @supportURL      https://discord.gg/tpeBPy46hf
 // @homepageURL     https://bluemarble.lol/
-// @icon            https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/acddf4c0676dee44493034208817d213c2e92685/dist/assets/Favicon.png
-// @updateURL       https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/BlueMarble.user.js
-// @downloadURL     https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/BlueMarble.user.js
+// @icon            https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/assets/Favicon.png
+// @updateURL       https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/BlueMarble.user.js
+// @downloadURL     https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/BlueMarble.user.js
 // @match           https://wplace.live/*
 // @run-at          document-start
 // @grant           GM.getResourceText

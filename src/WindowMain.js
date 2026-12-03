@@ -128,7 +128,7 @@ export default class WindowMain extends Overlay {
       .buildElement()
     .addDiv({'class': 'bm-window-content', 'style': wStartsExp ? '' : 'height: 0px; display: none;'})
       .addDiv({'class': 'bm-container'})
-          .addImg({'class': 'bm-favicon', 'src': 'https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/assets/Favicon.png'}, (instance, img) => {
+          .addImg({'class': 'bm-favicon', 'src': 'https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/assets/Favicon.png'}, (instance, img) => {
             // Adds a birthday hat & confetti to the window if it is Blue Marble's birthday
             const date = new Date();
             const dayOfTheYear = Math.floor((date.getTime() - new Date(date.getFullYear(), 0, 1)) / (1000 * 60 * 60 * 24)) + 1;

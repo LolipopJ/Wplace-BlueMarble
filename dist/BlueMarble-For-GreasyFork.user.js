@@ -9,9 +9,9 @@
 // @license         MPL-2.0
 // @supportURL      https://discord.gg/tpeBPy46hf
 // @homepageURL     https://bluemarble.lol/
-// @icon            https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/acddf4c0676dee44493034208817d213c2e92685/dist/assets/Favicon.png
-// @updateURL       https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/BlueMarble-For-GreasyFork.user.js
-// @downloadURL     https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/BlueMarble-For-GreasyFork.user.js
+// @icon            https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/assets/Favicon.png
+// @updateURL       https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/BlueMarble-For-GreasyFork.user.js
+// @downloadURL     https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/BlueMarble-For-GreasyFork.user.js
 // @match           https://wplace.live/*
 // @run-at          document-start
 // @grant           GM.getResourceText
@@ -1741,12 +1741,7 @@ Returning zero...`, consoleCSS.MAGENTA, consoleCSS.RESET, consoleCSS.CYAN, conso
       this.isWindowedMode = false;
       this.windowHasBeenBuilt = false;
       this.templateManager = executor.apiManager?.templateManager;
-      this.settingsManager = null;
       this.settingsManager = executor.settingsManager;
-      const savedFilter = this.settingsManager?.userSettings?.filter ?? [];
-      for (const colorId of savedFilter) {
-        this.templateManager.shouldFilterColor.set(colorId, true);
-      }
       const iconAttributes = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
       this.eyeOpen = `<svg ${iconAttributes} stroke-width="1.8">
       <path d="M2 12c2.6-4 6.2-6.25 10-6.25S19.4 8 22 12c-2.6 4-6.2 6.25-10 6.25S4.6 16 2 12Z"/>
@@ -2045,9 +2040,6 @@ Unused: %c${formValues["showUnused"] == "on"}%c`, consoleCSS.BLUE, consoleCSS.RE
             filteredColors.delete(color.id);
           } else {
             filteredColors.set(color.id, true);
-          }
-          if (this.settingsManager) {
-            this.settingsManager.userSettings.filter = Array.from(filteredColors.keys());
           }
           __privateMethod(this, _WindowFilter_instances, updateColorButton_fn).call(this, button, color.id, color.name, false);
         };
@@ -3740,7 +3732,7 @@ The Y translation sign is %c${this.settingsManager.getWindowStateVariable("bm", 
         button.ontouchend = () => {
           button.click();
         };
-      }).buildElement().buildElement().addDiv({ "class": "bm-window-content", "style": wStartsExp ? "" : "height: 0px; display: none;" }).addDiv({ "class": "bm-container" }).addImg({ "class": "bm-favicon", "src": "https://raw.githubusercontent.com/SwingTheVine/Wplace-BlueMarble/main/dist/assets/Favicon.png" }, (instance, img) => {
+      }).buildElement().buildElement().addDiv({ "class": "bm-window-content", "style": wStartsExp ? "" : "height: 0px; display: none;" }).addDiv({ "class": "bm-container" }).addImg({ "class": "bm-favicon", "src": "https://raw.githubusercontent.com/LolipopJ/Wplace-BlueMarble/main/dist/assets/Favicon.png" }, (instance, img) => {
         const date = /* @__PURE__ */ new Date();
         const dayOfTheYear = Math.floor((date.getTime() - new Date(date.getFullYear(), 0, 1)) / (1e3 * 60 * 60 * 24)) + 1;
         if (dayOfTheYear == 204) {
