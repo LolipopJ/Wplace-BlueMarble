@@ -636,15 +636,16 @@ export default class WindowFilter extends Overlay {
    * @property {boolean} colorIsComplete
    */
 
-  /** Combines tile updates into one refresh per animation frame. */
+  /** Refreshes the display at most every 125 ms, using the latest statistics. */
   scheduleColorListUpdate() {
     if (this.#colorListUpdatePending || !this.isOpen) {return;}
 
     this.#colorListUpdatePending = true;
-    requestAnimationFrame(() => {
+    // Do not reset this delay on each notification: the display must still refresh during a burst.
+    setTimeout(() => {
       this.#colorListUpdatePending = false;
       if (this.isOpen) {this.#updateColorList();}
-    });
+    }, 125);
   }
 
   /** Updates the information inside the colors in the color list.
@@ -732,10 +733,9 @@ export default class WindowFilter extends Overlay {
     // We can't update DOM elements that don't exist, so we exit now.
     if (!colorList) {return colorStatistics;}
 
-    const colors = Array.from(colorList.children);
+    let sortValuesChanged = false;
 
-    // For each color...
-    for (const color of colors) {
+    for (const color of colorList.children) {
 
       const colorID = parseInt(color.dataset['id']);
 
@@ -750,25 +750,39 @@ export default class WindowFilter extends Overlay {
         colorIsComplete: colorIsComplete
       } = colorStatistics[colorID];
 
-      // Update the dataset
-      color.dataset['correct'] = !Number.isNaN(parseInt(colorCorrect)) ? colorCorrect : '0';
-      color.dataset['total'] = colorTotal;
-      color.dataset['percent'] = (colorPercent.slice(-1) == '%') ? colorPercent.slice(0, -1) : '0';
-      color.dataset['incorrect'] = colorIncorrect || 0;
+      const sortValues = {
+        'correct': !Number.isNaN(parseInt(colorCorrect)) ? colorCorrect : 0,
+        'total': colorTotal,
+        'percent': colorPercent.endsWith('%') ? colorPercent.slice(0, -1) : '0',
+        'incorrect': colorIncorrect || 0
+      };
+      for (const [key, value] of Object.entries(sortValues)) {
+        const next = String(value);
+        if (color.dataset[key] !== next) {
+          color.dataset[key] = next;
+          if (key === this.sortPrimary || (key === 'total' && !this.showUnused)) {
+            sortValuesChanged = true;
+          }
+        }
+      }
 
       const button = color.querySelector('.bm-filter-container-rgb button');
       this.#updateColorButton(button, colorID, color.dataset['name'], colorIsComplete);
 
       const pixelCount = color.querySelector('.bm-filter-color-pxl-cnt');
-      pixelCount.textContent = `${colorCorrectLocalized} / ${colorTotalLocalized}`;
+      const nextCount = `${colorCorrectLocalized} / ${colorTotalLocalized}`;
+      if (pixelCount.textContent !== nextCount) {pixelCount.textContent = nextCount;}
 
       const pixelDesc = color.querySelector('.bm-filter-color-pxl-desc');
-      if (pixelDesc) {pixelDesc.textContent = `${((typeof colorIncorrect == 'number') && !isNaN(colorIncorrect)) ? colorIncorrect : '???'} incorrect pixel${(colorIncorrect == 1) ? '' : 's'}. Completed: ${colorPercent}`;}
+      if (pixelDesc) {
+        const nextDesc = `${Number.isNaN(colorIncorrect) ? '???' : colorIncorrect} incorrect pixel${colorIncorrect === 1 ? '' : 's'}. Completed: ${colorPercent}`;
+        if (pixelDesc.textContent !== nextDesc) {pixelDesc.textContent = nextDesc;}
+      }
     }
 
-    // Since the dataset has changed, we need to sort again
-    // Because if the user wants to sort by pixel count, the order should change
-    this.#sortColorList(this.sortPrimary, this.sortSecondary, this.showUnused);
+    if (sortValuesChanged) {
+      this.#sortColorList(this.sortPrimary, this.sortSecondary, this.showUnused);
+    }
   }
 
   /** Calculates all pixel statistics used in the color filter.
@@ -816,8 +830,6 @@ export default class WindowFilter extends Overlay {
         }
       }
     }
-
-    console.debug(`%c${this.name}%c: Tiles loaded: %c${this.tilesLoadedTotal}%c / %c${this.tilesTotal}%c`, consoleCSS.BLUE, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET, consoleCSS.CYAN, consoleCSS.RESET);
 
     const templatesComplete = this.allPixelsTotal > 0
       && this.allPixelsCorrectTotal >= this.allPixelsTotal
